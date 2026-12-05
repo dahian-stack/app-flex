@@ -1,0 +1,7 @@
+.venv/
+build/
+.flet/
+.idea/
+__pycache__/
+*.pyc
+build_log.txt
