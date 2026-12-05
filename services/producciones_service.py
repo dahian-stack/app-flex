@@ -26,3 +26,14 @@ def actualizar(id_produccion: int, datos: dict):
 
 def eliminar(id_produccion: int):
     return api.request("DELETE", f"/producciones/{id_produccion}")
+
+def todas():
+    """Trae todas las producciones, recorriendo las páginas de la API."""
+    items, pagina = [], 1
+    while True:
+        lote, meta = listar(pagina, "", True)
+        items += lote
+        if pagina >= meta["last_page"]:
+            break
+        pagina += 1
+    return items

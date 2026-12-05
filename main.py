@@ -8,6 +8,7 @@ from ui.components import aviso, boton_tema
 from ui.screens.login_screen import build_login
 from ui.screens.produccion_form import build_form
 from ui.screens.producciones_screen import build_producciones
+from ui.screens.dashboard_screen import build_dashboard
 
 
 async def main(page: ft.Page):
@@ -78,6 +79,12 @@ async def main(page: ft.Page):
              ft.Icons.MOVIE_OUTLINED, ft.Icons.MOVIE,
              lambda: build_producciones(page, es_admin, sesion_vencida, ir_a_formulario)),
         ]
+
+        if es_admin:
+            sesion["modulos"].append(
+                ("Dashboard", ft.Icons.DASHBOARD_OUTLINED, ft.Icons.DASHBOARD,
+                 lambda: build_dashboard(page, sesion_vencida))
+            )
 
         destinos = [
             ft.NavigationDrawerDestination(label=nombre, icon=icono, selected_icon=icono_sel)
