@@ -2,12 +2,16 @@ from models import Produccion
 from services.api_client import api
 
 
-def listar(pagina: int = 1, buscar: str = "", es_admin: bool = True):
+def listar(pagina: int = 1, buscar: str = "", es_admin: bool = True, filtros: dict | None = None):
     """Devuelve (lista de Produccion, meta de paginación)."""
     ruta = "/producciones" if es_admin else "/mis-producciones"
     params = {"page": pagina}
-    if buscar and es_admin:
-        params["buscar"] = buscar
+    if es_admin:
+        if buscar:
+            params["buscar"] = buscar
+        for clave, valor in (filtros or {}).items():
+            if valor:
+                params[clave] = valor
     data = api.request("GET", ruta, params=params)
     return [Produccion.desde_api(d) for d in data["data"]], data["meta"]
 
@@ -26,6 +30,7 @@ def actualizar(id_produccion: int, datos: dict):
 
 def eliminar(id_produccion: int):
     return api.request("DELETE", f"/producciones/{id_produccion}")
+
 
 def todas():
     """Trae todas las producciones, recorriendo las páginas de la API."""

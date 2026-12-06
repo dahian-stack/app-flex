@@ -2,14 +2,44 @@ from models import Cliente
 from services.api_client import api
 
 
+def _desde_api(c: dict) -> Cliente:
+    return Cliente(
+        id=c["id"],
+        nombre=c.get("nombre") or "",
+        tipo=c.get("tipo") or "",
+        contacto=c.get("contacto") or "",
+        total_producciones=c.get("total_producciones") or 0,
+    )
+
+
+def listar(pagina: int = 1, buscar: str = ""):
+    """Devuelve (lista de Cliente, meta de paginación)."""
+    params = {"page": pagina}
+    if buscar:
+        params["buscar"] = buscar
+    data = api.request("GET", "/clientes", params=params)
+    return [_desde_api(c) for c in data["data"]], data["meta"]
+
+
 def todos():
     """Trae todos los clientes, recorriendo las páginas de la API."""
     clientes, pagina = [], 1
     while True:
-        data = api.request("GET", "/clientes", params={"page": pagina})
-        clientes += [Cliente(id=c["id"], nombre=c["nombre"], tipo=c.get("tipo") or "")
-                     for c in data["data"]]
-        if pagina >= data["meta"]["last_page"]:
+        lote, meta = listar(pagina)
+        clientes += lote
+        if pagina >= meta["last_page"]:
             break
         pagina += 1
     return clientes
+
+
+def crear(datos: dict):
+    return api.request("POST", "/clientes", json=datos)
+
+
+def actualizar(id_cliente: int, datos: dict):
+    return api.request("PUT", f"/clientes/{id_cliente}", json=datos)
+
+
+def eliminar(id_cliente: int):
+    return api.request("DELETE", f"/clientes/{id_cliente}")

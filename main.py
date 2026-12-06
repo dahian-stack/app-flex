@@ -4,11 +4,15 @@ from services import clientes_service
 from services.api_client import api, ApiError
 from services.sesion_local import SesionLocal
 from ui import theme
-from ui.components import aviso, boton_tema
+from ui.components import aviso, boton_tema, hero, marca
+from ui.screens.alertas_screen import build_alertas
+from ui.screens.clientes_screen import build_clientes
+from ui.screens.dashboard_screen import build_dashboard
+from ui.screens.departamentos_screen import build_departamentos
 from ui.screens.login_screen import build_login
+from ui.screens.planes_screen import build_planes
 from ui.screens.produccion_form import build_form
 from ui.screens.producciones_screen import build_producciones
-from ui.screens.dashboard_screen import build_dashboard
 
 
 async def main(page: ft.Page):
@@ -17,7 +21,7 @@ async def main(page: ft.Page):
     theme.aplicar_temas(page)
 
     sesion_local = SesionLocal()
-    sesion = {"usuario": None, "modulos": []}
+    sesion = {"usuario": None, "modulos": [], "indice_producciones": 0}
 
     def mostrar_login():
         sesion["usuario"] = None
@@ -47,6 +51,9 @@ async def main(page: ft.Page):
         page.update()
         await cargar()
 
+    async def volver_a_producciones():
+        await mostrar_modulo(sesion["indice_producciones"])
+
     async def ir_a_formulario(produccion=None):
         try:
             clientes = await asyncio.to_thread(clientes_service.todos)
@@ -59,32 +66,56 @@ async def main(page: ft.Page):
         page.controls.clear()
         page.add(build_form(
             page, produccion, clientes,
-            on_guardado=lambda: mostrar_modulo(0),
-            on_cancelar=lambda: mostrar_modulo(0),
+            on_guardado=volver_a_producciones,
+            on_cancelar=volver_a_producciones,
             on_sesion_vencida=sesion_vencida,
         ))
         page.update()
+
+    async def abrir_menu(e):
+        await page.show_drawer()
 
     async def login_exitoso(usuario):
         await sesion_local.guardar(api.token)
         await mostrar_app(usuario)
 
     async def mostrar_app(usuario):
+        page.padding = 20
         sesion["usuario"] = usuario
         es_admin = usuario["role"] == "admin"
 
-        # Cada módulo: (nombre, ícono, ícono seleccionado, función que arma la pantalla)
-        sesion["modulos"] = [
-            ("Producciones" if es_admin else "Mis producciones",
-             ft.Icons.MOVIE_OUTLINED, ft.Icons.MOVIE,
-             lambda: build_producciones(page, es_admin, sesion_vencida, ir_a_formulario)),
-        ]
+        def dashboard():
+            contenido, cargar = build_dashboard(page, sesion_vencida)
+            contenido.controls.insert(0, hero("Administrador", abrir_menu))
+            return contenido, cargar
 
+        modulo_producciones = (
+            "Producciones" if es_admin else "Mis producciones",
+            ft.Icons.MOVIE_OUTLINED, ft.Icons.MOVIE,
+            lambda: build_producciones(page, es_admin, sesion_vencida, ir_a_formulario),
+        )
+        modulo_departamentos = (
+            "Departamentos", ft.Icons.MAP_OUTLINED, ft.Icons.MAP,
+            lambda: build_departamentos(page, sesion_vencida),
+        )
+
+        # Cada módulo: (nombre, ícono, ícono seleccionado, función que arma la pantalla)
         if es_admin:
-            sesion["modulos"].append(
-                ("Dashboard", ft.Icons.DASHBOARD_OUTLINED, ft.Icons.DASHBOARD,
-                 lambda: build_dashboard(page, sesion_vencida))
-            )
+            sesion["modulos"] = [
+                ("Dashboard", ft.Icons.DASHBOARD_OUTLINED, ft.Icons.DASHBOARD, dashboard),
+                modulo_producciones,
+                ("Planes de rodaje", ft.Icons.CALENDAR_MONTH_OUTLINED, ft.Icons.CALENDAR_MONTH,
+                 lambda: build_planes(page, sesion_vencida)),
+                ("Clientes", ft.Icons.PEOPLE_OUTLINE, ft.Icons.PEOPLE,
+                 lambda: build_clientes(page, sesion_vencida)),
+                ("Alertas", ft.Icons.NOTIFICATIONS_OUTLINED, ft.Icons.NOTIFICATIONS,
+                 lambda: build_alertas(page, sesion_vencida)),
+                modulo_departamentos,
+            ]
+            sesion["indice_producciones"] = 1
+        else:
+            sesion["modulos"] = [modulo_producciones, modulo_departamentos]
+            sesion["indice_producciones"] = 0
 
         destinos = [
             ft.NavigationDrawerDestination(label=nombre, icon=icono, selected_icon=icono_sel)
@@ -100,9 +131,6 @@ async def main(page: ft.Page):
             else:
                 await mostrar_modulo(indice)
 
-        async def abrir_menu(e):
-            await page.show_drawer()
-
         page.drawer = ft.NavigationDrawer(
             selected_index=0,
             on_change=cambiar,
@@ -111,6 +139,7 @@ async def main(page: ft.Page):
                     padding=ft.Padding.all(16),
                     content=ft.Column(
                         controls=[
+                            marca(22),
                             ft.Text(usuario["name"], size=16, weight=ft.FontWeight.BOLD),
                             ft.Text(usuario["role"], size=12, color=ft.Colors.ON_SURFACE_VARIANT),
                         ]
@@ -120,7 +149,8 @@ async def main(page: ft.Page):
             ],
         )
         page.appbar = ft.AppBar(
-            title=ft.Text("MEDIAPRO"),
+            title=marca(20),
+            bgcolor=ft.Colors.SURFACE,
             leading=ft.IconButton(icon=ft.Icons.MENU, on_click=abrir_menu),
             actions=[boton_tema(page)],
         )
@@ -146,4 +176,4 @@ async def main(page: ft.Page):
         mostrar_login()
 
 
-ft.run(main)
+ft.run(main, assets_dir="assets")
