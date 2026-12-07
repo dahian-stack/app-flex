@@ -85,10 +85,10 @@ varios GB de disco y bastante memoria RAM; por eso se recomienda GitHub Actions.
 Son los mismos del proyecto Laravel (ver su README). También puedes crear una cuenta nueva desde
 **Regístrate aquí**, que siempre tiene rol cliente.
 
-| Rol   | Correo      | Contraseña      |
-|-------|-------------|-----------------|
-| Admin | [correo]    | [contraseña]    |
-| Cliente | [correo]  | [contraseña]    |
+| Rol     | Correo                  | Contraseña |
+|---------|-------------------------|------------|
+| Admin   | kdzapata17@gmail.com    | mediapro   |
+| Cliente | yuki.susuya8@gmail.com  | holaaaaaa  |
 
 ## Estructura del proyecto
 
