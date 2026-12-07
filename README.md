@@ -4,7 +4,7 @@ App móvil hecha con **Flet** (Python) para el sistema **MEDIAPRO** (gestión de
 No tiene base de datos propia: consume la **API v1** del proyecto Laravel que está en producción, así que
 lo que se crea en el móvil se ve en la web, y al revés.
 
-- API en producción: https://imagenescreativas.online/api/v1
+- API en producción: https://imagenescreativas.online
 - Proyecto web / API (Laravel): https://github.com/dahian-stack/laravel-desempe-o
 - Video de explicación: [pegar link del video]
 
