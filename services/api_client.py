@@ -50,6 +50,18 @@ class ApiClient:
         self.token = data["token"]
         return data["user"]
 
+    def register(self, name, email, password, confirmacion, acepta_terminos):
+        data = self.request("POST", "/register", json={
+            "name": name,
+            "email": email,
+            "password": password,
+            "password_confirmation": confirmacion,
+            "accept_terms": acepta_terminos,
+            "device_name": DEVICE_NAME,
+        })
+        self.token = data["token"]
+        return data["user"]
+
     def logout(self):
         try:
             self.request("POST", "/logout")

@@ -13,6 +13,7 @@ from ui.screens.login_screen import build_login
 from ui.screens.planes_screen import build_planes
 from ui.screens.produccion_form import build_form
 from ui.screens.producciones_screen import build_producciones
+from ui.screens.register_screen import build_registro
 
 
 async def main(page: ft.Page):
@@ -28,7 +29,12 @@ async def main(page: ft.Page):
         page.appbar = None
         page.drawer = None
         page.controls.clear()
-        page.add(build_login(page, on_login_ok=login_exitoso))
+        page.add(build_login(page, on_login_ok=login_exitoso, on_registro=mostrar_registro))
+        page.update()
+
+    def mostrar_registro():
+        page.controls.clear()
+        page.add(build_registro(page, on_registro_ok=login_exitoso, on_login=mostrar_login))
         page.update()
 
     async def sesion_vencida():
