@@ -1,5 +1,7 @@
 import httpx
+
 from config import BASE_URL, DEVICE_NAME, TIMEOUT
+from services import conexion, telemetria
 
 
 class ApiError(Exception):
@@ -19,23 +21,42 @@ class ApiClient:
     def _headers(self):
         headers = {"Accept": "application/json"}
         if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
+            headers["Authorization"] = "Bearer " + self.token
         return headers
 
     def request(self, method, path, params=None, json=None):
         try:
             resp = httpx.request(
-                method, f"{BASE_URL}{path}",
+                method, BASE_URL + path,
                 headers=self._headers(), params=params,
                 json=json, timeout=TIMEOUT,
             )
-        except httpx.HTTPError:
+        except httpx.HTTPError as error:
+            conexion.marcar(False)
+            contexto = {"metodo": method, "ruta": path}
+            telemetria.capturar(error, contexto)
+            telemetria.registrar("Sin conexión con la API", "warning", contexto)
             raise ApiError(0, "No hay conexión con el servidor. Intenta de nuevo.")
+
+        conexion.marcar(True)
 
         try:
             data = resp.json()
         except ValueError:
             data = {}
+
+        if resp.status_code >= 500:
+            contexto = {
+                "metodo": method,
+                "ruta": path,
+                "status": resp.status_code,
+                "detalle": str(data)[:300],
+            }
+            telemetria.registrar("Error del servidor en la API", "error", contexto)
+            telemetria.capturar(
+                RuntimeError("API " + str(resp.status_code) + " en " + path),
+                contexto,
+            )
 
         if resp.status_code >= 400:
             raise ApiError(resp.status_code,
