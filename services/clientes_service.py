@@ -1,5 +1,8 @@
 from models import Cliente
-from services.api_client import api
+from services import db_local
+from services.api_client import api, ApiError
+
+CLAVE_CACHE = "clientes"
 
 
 def _desde_api(c: dict) -> Cliente:
@@ -17,7 +20,27 @@ def listar(pagina: int = 1, buscar: str = ""):
     params = {"page": pagina}
     if buscar:
         params["buscar"] = buscar
-    data = api.request("GET", "/clientes", params=params)
+
+    try:
+        data = api.request("GET", "/clientes", params=params)
+    except ApiError as error:
+        if error.status != 0:
+            raise
+        guardados = db_local.leer_cache(CLAVE_CACHE)
+        if guardados is None:
+            raise
+        if buscar:
+            texto = buscar.lower()
+            guardados = [
+                c for c in guardados if texto in (c.get("nombre") or "").lower()
+            ]
+        return [_desde_api(c) for c in guardados], {
+            "current_page": 1,
+            "last_page": 1,
+            "per_page": len(guardados) or 1,
+            "total": len(guardados),
+        }
+
     return [_desde_api(c) for c in data["data"]], data["meta"]
 
 
@@ -43,3 +66,16 @@ def actualizar(id_cliente: int, datos: dict):
 
 def eliminar(id_cliente: int):
     return api.request("DELETE", f"/clientes/{id_cliente}")
+
+
+def sincronizar_cache() -> int:
+    """Descarga todos los clientes y los guarda en la base local."""
+    items, pagina = [], 1
+    while True:
+        data = api.request("GET", "/clientes", params={"page": pagina})
+        items += data["data"]
+        if pagina >= data["meta"]["last_page"]:
+            break
+        pagina += 1
+    db_local.guardar_cache(CLAVE_CACHE, items)
+    return len(items)
