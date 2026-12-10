@@ -1,8 +1,11 @@
 import asyncio
+
 import flet as ft
-from services import clientes_service
-from services.api_client import api, ApiError
+
+from services import clientes_service, conexion, db_local, sync_service, telemetria
+from services.api_client import ApiError, api
 from services.sesion_local import SesionLocal
+from ui import estado as ui_estado
 from ui import theme
 from ui.components import aviso, boton_tema, hero, marca
 from ui.screens.alertas_screen import build_alertas
@@ -14,6 +17,7 @@ from ui.screens.planes_screen import build_planes
 from ui.screens.produccion_form import build_form
 from ui.screens.producciones_screen import build_producciones
 from ui.screens.register_screen import build_registro
+from ui.screens.reportes_screen import build_reportes
 
 
 async def main(page: ft.Page):
@@ -21,8 +25,18 @@ async def main(page: ft.Page):
     page.padding = 20
     theme.aplicar_temas(page)
 
+    telemetria.iniciar_sentry()
+    db_local.inicializar()
+
     sesion_local = SesionLocal()
     sesion = {"usuario": None, "modulos": [], "indice_producciones": 0}
+    indicador = ui_estado.crear()
+
+    def pintar_estado():
+        ui_estado.pintar(indicador, conexion.en_linea(),
+                         db_local.ultima_sincronizacion())
+
+    pintar_estado()
 
     def mostrar_login():
         sesion["usuario"] = None
@@ -40,6 +54,8 @@ async def main(page: ft.Page):
     async def sesion_vencida():
         api.token = None
         await sesion_local.borrar()
+        db_local.borrar_todo()
+        pintar_estado()
         mostrar_login()
 
     async def cerrar_sesion():
@@ -48,7 +64,34 @@ async def main(page: ft.Page):
         except ApiError:
             pass
         await sesion_local.borrar()
+        db_local.borrar_todo()
+        pintar_estado()
         mostrar_login()
+
+    async def sincronizar():
+        try:
+            await asyncio.to_thread(sync_service.sincronizar)
+            conexion.marcar(True)
+        except ApiError as error:
+            if error.status == 0:
+                conexion.marcar(False)
+            elif error.status == 401:
+                await sesion_vencida()
+                return
+        pintar_estado()
+        page.update()
+
+    async def vigilar_conexion():
+        while True:
+            await asyncio.sleep(20)
+            disponible = await asyncio.to_thread(conexion.probar)
+            if disponible == conexion.en_linea():
+                continue
+            conexion.marcar(disponible)
+            if disponible and sesion["usuario"]:
+                await sincronizar()
+            pintar_estado()
+            page.update()
 
     async def mostrar_modulo(indice):
         contenido, cargar = sesion["modulos"][indice][3]()
@@ -56,6 +99,8 @@ async def main(page: ft.Page):
         page.add(contenido)
         page.update()
         await cargar()
+        pintar_estado()
+        page.update()
 
     async def volver_a_producciones():
         await mostrar_modulo(sesion["indice_producciones"])
@@ -83,6 +128,7 @@ async def main(page: ft.Page):
 
     async def login_exitoso(usuario):
         await sesion_local.guardar(api.token)
+        await sincronizar()
         await mostrar_app(usuario)
 
     async def mostrar_app(usuario):
@@ -116,6 +162,8 @@ async def main(page: ft.Page):
                  lambda: build_clientes(page, sesion_vencida)),
                 ("Alertas", ft.Icons.NOTIFICATIONS_OUTLINED, ft.Icons.NOTIFICATIONS,
                  lambda: build_alertas(page, sesion_vencida)),
+                ("Reportes", ft.Icons.DESCRIPTION_OUTLINED, ft.Icons.DESCRIPTION,
+                 lambda: build_reportes(page, sesion_vencida)),
                 modulo_departamentos,
             ]
             sesion["indice_producciones"] = 1
@@ -158,9 +206,11 @@ async def main(page: ft.Page):
             title=marca(20),
             bgcolor=ft.Colors.SURFACE,
             leading=ft.IconButton(icon=ft.Icons.MENU, on_click=abrir_menu),
-            actions=[boton_tema(page)],
+            actions=[indicador, boton_tema(page)],
         )
         await mostrar_modulo(0)
+
+    page.run_task(vigilar_conexion)
 
     # --- Arranque: ¿hay una sesión guardada? ---
     page.add(ft.Row(controls=[ft.ProgressRing()], alignment=ft.MainAxisAlignment.CENTER))
@@ -177,6 +227,7 @@ async def main(page: ft.Page):
             if ex.status != 401:
                 aviso(page, "No se pudo restaurar la sesión: " + ex.message)
             return
+        await sincronizar()
         await mostrar_app(datos["user"])
     else:
         mostrar_login()
