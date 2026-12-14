@@ -110,8 +110,8 @@ def build_alertas(page: ft.Page, on_sesion_vencida):
     contenido = ft.Column(
         controls=[
             encabezado("Seguimiento", "Centro de", "alertas."),
-            ft.Text("Producciones que requieren atención: presupuesto cerca del límite "
-                    "o fecha de fin vencida.", size=12, color=ft.Colors.ON_SURFACE_VARIANT),
+            ft.Text("Producciones que requieren atención por acercarse o superar "
+                    "el presupuesto inicial.", size=12, color=ft.Colors.ON_SURFACE_VARIANT),
             ft.Row(controls=[cargando]),
             fila_error,
             resumen,

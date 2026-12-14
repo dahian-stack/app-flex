@@ -128,10 +128,13 @@ def build_dashboard(page: ft.Page, on_sesion_vencida):
             return
 
         indicadores.controls = [
-            tarjeta_indicador("Clientes", resumen["total_clientes"], ft.Icons.PEOPLE_OUTLINE),
-            tarjeta_indicador("Producciones", resumen["total_producciones"], ft.Icons.MOVIE_OUTLINED),
-            tarjeta_indicador("Planes de rodaje", resumen["total_planes_rodaje"], ft.Icons.EVENT_NOTE_OUTLINED),
-            tarjeta_indicador("Escenas", resumen["total_escenas"], ft.Icons.VIDEOCAM_OUTLINED),
+            tarjeta_indicador("Clientes", resumen.get("total_clientes", 0), ft.Icons.PEOPLE_OUTLINE),
+            tarjeta_indicador("Producciones", resumen.get("total_producciones", 0), ft.Icons.MOVIE_OUTLINED),
+            tarjeta_indicador("Planes de rodaje", resumen.get("total_planes_rodaje", 0), ft.Icons.EVENT_NOTE_OUTLINED),
+            tarjeta_indicador("Escenas", resumen.get("total_escenas", 0), ft.Icons.VIDEOCAM_OUTLINED),
+            tarjeta_indicador("Personal", resumen.get("total_personal", 0), ft.Icons.PEOPLE_OUTLINE),
+            tarjeta_indicador("Localizaciones", resumen.get("total_localizaciones", 0), ft.Icons.MAP_OUTLINED),
+            tarjeta_indicador("Equipos técnicos", resumen.get("total_equipos_tecnicos", 0), ft.Icons.SETTINGS_OUTLINED),
         ]
         graficos.controls = [_grafico_estados(producciones), *_graficos_por_mes(producciones)]
         cargando.visible = False

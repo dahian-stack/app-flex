@@ -149,3 +149,99 @@ La app separa la **interfaz** (`ui/`), los **servicios que consumen la API** (`s
 - Ordenar columnas en las tablas afecta a las filas de la **página actual** (la API no ordena).
 - Las **alertas** se calculan en la app con los datos de las producciones; no se guardan en la API.
 - El token se guarda en el almacenamiento local del dispositivo **sin cifrar**.
+=======
+Aplicación móvil y de escritorio desarrollada con **Python y Flet** para consumir la API REST V2 del sistema MEDIAPRO (Laravel).
+
+## Conexión con la API
+
+La URL base se configura en `config.py`.
+
+Para pruebas locales con Laravel:
+```python
+BASE_URL = "http://127.0.0.1:8000/api/v2"
+```
+
+Para ejecutar la aplicación contra el servidor publicado:
+```python
+BASE_URL = "https://imagenescreativas.online/api/v2"
+```
+
+Antes de generar o distribuir una versión final, cambia `BASE_URL` a la URL de producción. No publiques credenciales, tokens ni archivos de caché local.
+
+## Funcionalidades
+
+- Inicio y cierre de sesión mediante tokens de Sanctum.
+- Registro de usuarios con aceptación de términos y política de privacidad.
+- Menú adaptado al rol del usuario (administrador o cliente).
+- Dashboard con indicadores y gráficos.
+- Producciones: consulta, búsqueda, filtros, paginación y operaciones CRUD para administradores.
+- Clientes: consulta, búsqueda, paginación, operaciones CRUD y gráfico de producciones por cliente.
+- Planes de rodaje: consulta, filtros, paginación y operaciones CRUD.
+- Alertas basadas en presupuesto de las producciones.
+- Consulta de departamentos de Colombia.
+- Preferencia de tema claro/oscuro.
+- Caché local SQLite por usuario para consultas GET y soporte de lectura sin conexión.
+
+## Estructura principal
+
+- `main.py`: arranque, sesión y navegación.
+- `config.py`: URL y parámetros de conexión.
+- `models.py`: modelos y transformación de respuestas JSON.
+- `services/`: cliente HTTP, autenticación, caché y servicios por entidad.
+- `ui/screens/`: pantallas de la aplicación.
+- `ui/components.py` y `ui/theme.py`: componentes y tema visual.
+- `assets/`: recursos gráficos.
+
+## Requisitos
+
+- Python 3.10 o superior.
+- Dependencias definidas en `pyproject.toml`.
+
+Instalación:
+```powershell
+python -m pip install -e .
+```
+
+Ejecución:
+```powershell
+flet run
+```
+
+Mantén el servidor Laravel activo cuando `BASE_URL` apunte a `127.0.0.1`:
+```powershell
+cd C:\wamp64\www\mi-proyecto
+php artisan serve
+```
+
+## Seguridad y distribución
+
+- No incluyas `.venv`, `.git`, `__pycache__`, bases SQLite ni tokens en el paquete.
+- Usa cuentas de prueba para demostraciones.
+- La app móvil no mantiene una base de datos de negocio propia; SQLite se utiliza solamente para caché local.
+
+## Módulos CRUD adicionales (API V2)
+
+La aplicación incluye módulos administrativos para:
+
+- Localizaciones (`/localizaciones`)
+- Personal (`/personal`)
+- Escenas (`/escenas`)
+- Equipos técnicos (`/equipos-tecnicos`)
+
+Estos módulos permiten consultar, buscar, paginar, crear, editar y eliminar registros. El servicio compartido normaliza tanto la paginación `meta` de los catálogos como `pagination` del endpoint de escenas.
+
+Los cuatro módulos aparecen en el menú de administrador. La API V2 exige rol administrador para estas operaciones.
+
+
+## Módulos de recursos (API V2)
+
+La aplicación organiza los recursos en servicios y pantallas independientes:
+- Localizaciones: `localizaciones_service.py` / `localizaciones_screen.py`
+- Personal: `personal_service.py` / `personal_screen.py`
+- Escenas: `escenas_service.py` / `escenas_screen.py`
+- Equipos técnicos: `equipos_tecnicos_service.py` / `equipos_tecnicos_screen.py`
+
+El dashboard administrativo muestra los totales de clientes, producciones, planes de rodaje,
+escenas, personal, localizaciones y equipos técnicos. Los totales de recursos se obtienen
+del campo `total_items` de la paginación de la API V2.
+

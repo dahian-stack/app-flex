@@ -3,17 +3,25 @@ from services.api_client import api
 
 
 def listar(pagina: int = 1, buscar: str = "", es_admin: bool = True, filtros: dict | None = None):
-    """Devuelve (lista de Produccion, meta de paginación)."""
+    """Devuelve (lista de Produccion, información de paginación)."""
     ruta = "/producciones" if es_admin else "/mis-producciones"
+
     params = {"page": pagina}
+
     if es_admin:
         if buscar:
             params["buscar"] = buscar
+
         for clave, valor in (filtros or {}).items():
             if valor:
                 params[clave] = valor
-    data = api.request("GET", ruta, params=params)
-    return [Produccion.desde_api(d) for d in data["data"]], data["meta"]
+
+    respuesta = api.request("GET", ruta, params=params)
+
+    return (
+        [Produccion.desde_api(d) for d in respuesta["data"]],
+        respuesta.get("pagination", {})
+    )
 
 
 def _limpiar(datos: dict) -> dict:
@@ -34,11 +42,18 @@ def eliminar(id_produccion: int):
 
 def todas():
     """Trae todas las producciones, recorriendo las páginas de la API."""
-    items, pagina = [], 1
+    items = []
+    pagina = 1
+
     while True:
-        lote, meta = listar(pagina, "", True)
+        lote, paginacion = listar(pagina, "", True)
         items += lote
-        if pagina >= meta["last_page"]:
+
+        total_paginas = paginacion.get("pages", pagina)
+
+        if pagina >= total_paginas:
             break
+
         pagina += 1
+
     return items

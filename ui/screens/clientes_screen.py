@@ -202,9 +202,14 @@ def build_clientes(page: ft.Page, on_sesion_vencida):
         grafico.controls = armar_grafico(items)
         panel_grafico.visible = len(grafico.controls) > 0
         vacio.visible = len(items) == 0
-        texto_pagina.value = f"Página {meta['current_page']} de {meta['last_page']} · {meta['total']} en total"
-        anterior.disabled = meta["current_page"] <= 1
-        siguiente.disabled = meta["current_page"] >= meta["last_page"]
+        pagina_actual = meta.get("page", 1)
+        total_paginas = meta.get("pages", 1)
+        total_items = meta.get("total_items", len(items))
+        texto_pagina.value = (
+            f"Página {pagina_actual} de {total_paginas} · {total_items} en total"
+        )
+        anterior.disabled = pagina_actual <= 1
+        siguiente.disabled = pagina_actual >= total_paginas
         cargando.visible = False
         page.update()
 
