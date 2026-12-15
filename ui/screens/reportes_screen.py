@@ -1,5 +1,7 @@
 import asyncio
 import datetime
+from pathlib import Path
+
 import flet as ft
 
 from services import reportes_service
@@ -39,13 +41,44 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
 
     botones = []
 
+    async def guardar_archivo(ruta: str):
+        """Abre el selector del sistema para guardar el reporte."""
+
+        archivo = Path(ruta)
+
+        try:
+            selector = ft.FilePicker()
+            page.overlay.append(selector)
+            page.update()
+
+            destino = await selector.save_file(
+                dialog_title="Guardar reporte MEDIAPRO",
+                file_name=archivo.name,
+                allowed_extensions=(
+                    ["xlsx"] if archivo.suffix == ".xlsx" else ["pdf"]
+                ),
+            )
+
+            if not destino:
+                return False
+
+            await asyncio.to_thread(
+                lambda: Path(destino).write_bytes(archivo.read_bytes())
+            )
+
+            return True
+
+        except Exception as ex:
+            raise RuntimeError(
+                f"No se pudo abrir el selector de archivos: {ex}"
+            ) from ex
+
     async def exportar(formato: str):
         fecha_desde = (desde.value or "").strip()
         fecha_hasta = (hasta.value or "").strip()
         filtro_estado = (estado.value or "").strip()
         filtro_tipo = (tipo.value or "").strip()
 
-        # Validar fechas.
         for valor, nombre in (
             (fecha_desde, "fecha inicial"),
             (fecha_hasta, "fecha final"),
@@ -58,7 +91,10 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
                     return
 
         if fecha_desde and fecha_hasta and fecha_desde > fecha_hasta:
-            aviso(page, "La fecha inicial no puede ser posterior a la fecha final.")
+            aviso(
+                page,
+                "La fecha inicial no puede ser posterior a la fecha final.",
+            )
             return
 
         progreso.visible = True
@@ -80,12 +116,21 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
                 filtro_tipo,
             )
 
+            guardado = await guardar_archivo(ruta)
+
+            if guardado:
+                resultado.value = (
+                    f"Reporte {formato.upper()} guardado correctamente."
+                )
+                aviso(page, "El reporte se guardó correctamente.")
+            else:
+                resultado.value = (
+                    f"Reporte {formato.upper()} generado. "
+                    "Cancelaste la selección de ubicación."
+                )
+                aviso(page, "No se seleccionó una ubicación para guardar.")
+
         except ApiError as ex:
-            progreso.visible = False
-
-            for boton in botones:
-                boton.disabled = False
-
             if ex.status == 401:
                 await on_sesion_vencida()
                 return
@@ -106,46 +151,33 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
                         "Se generará cuando vuelva la conexión."
                     )
 
-                    page.update()
-
                     aviso(
                         page,
                         f"Reporte {formato.upper()} pendiente. "
                         "Se generará automáticamente al recuperar Internet.",
                     )
-                    return
 
                 except Exception as error:
-                    resultado.value = f"No se pudo guardar la solicitud: {error}"
-                    page.update()
+                    resultado.value = (
+                        f"No se pudo guardar la solicitud: {error}"
+                    )
                     aviso(page, resultado.value)
-                    return
 
-            resultado.value = ex.message
-            page.update()
-            aviso(page, ex.message)
-            return
+            else:
+                resultado.value = ex.message
+                aviso(page, ex.message)
 
         except Exception as ex:
+            resultado.value = f"No se pudo guardar el reporte: {ex}"
+            aviso(page, resultado.value)
+
+        finally:
             progreso.visible = False
 
             for boton in botones:
                 boton.disabled = False
 
-            resultado.value = f"No se pudo guardar el reporte: {ex}"
             page.update()
-            return
-
-        progreso.visible = False
-
-        for boton in botones:
-            boton.disabled = False
-
-        resultado.value = f"Reporte {formato.upper()} generado correctamente."
-
-        page.update()
-
-        aviso(page, f"Archivo guardado en: {ruta}")
 
     boton_excel = ft.Button(
         "Exportar Excel",

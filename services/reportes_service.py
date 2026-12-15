@@ -14,6 +14,19 @@ def _almacen():
     return CacheLocal()
 
 
+def _carpeta_temporal():
+    """Obtiene una carpeta escribible para archivos temporales."""
+    try:
+        import flet as ft
+
+        carpeta = Path(ft.app_storage_path())
+    except (ImportError, AttributeError, TypeError):
+        carpeta = Path.home() / ".mediapro"
+
+    carpeta.mkdir(parents=True, exist_ok=True)
+    return carpeta
+
+
 def descargar(
     tipo: str,
     destino: str | None = None,
@@ -72,19 +85,11 @@ def descargar(
 
     extension = "xlsx" if tipo == "excel" else "pdf"
 
-    # En Android se intenta usar el almacenamiento de la aplicación.
-    carpeta_descargas = Path.home() / "Downloads"
-
-    try:
-        carpeta_descargas.mkdir(parents=True, exist_ok=True)
-    except OSError:
-        carpeta_descargas = Path.home()
-
     nombre = (
         f"mediapro-reporte-{datetime.now():%Y%m%d-%H%M%S}.{extension}"
     )
 
-    ruta = Path(destino) if destino else carpeta_descargas / nombre
+    ruta = Path(destino) if destino else _carpeta_temporal() / nombre
     ruta.parent.mkdir(parents=True, exist_ok=True)
     ruta.write_bytes(response.content)
 
@@ -167,15 +172,9 @@ def procesar_pendientes():
             })
 
         except ApiError as exc:
-            if exc.status == 0:
-                # No hay conexión: se conserva esta solicitud y las demás.
+            if exc.status in (0, 401):
                 break
 
-            if exc.status == 401:
-                # La sesión venció: no se elimina la solicitud.
-                break
-
-            # Otros errores se conservan para no perder la solicitud.
             continue
 
     return generados
