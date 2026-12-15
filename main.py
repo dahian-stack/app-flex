@@ -55,6 +55,9 @@ async def main(page: ft.Page):
         "actual": 0,
         "pantalla": "modulo",
         "vigilante": None,
+        # Evita volver a abrir repetidamente el selector si el usuario cancela.
+        "reportes_omitidos": set(),
+        "reportes_procesando": False,
     }
 
     # ---------- Indicador de estado ----------
@@ -97,41 +100,89 @@ async def main(page: ft.Page):
 
     # ---------- Procesamiento de reportes pendientes ----------
     async def procesar_reportes_pendientes():
-        """
-        Genera los reportes pendientes de la cuenta activa
-        cuando vuelve la conexión a Internet.
-        """
-        if not api.token or not api.usuario_id:
+        """Descarga pendientes y los entrega directamente al selector Android."""
+        if (
+            not api.token
+            or not api.usuario_id
+            or sesion["reportes_procesando"]
+        ):
             return
 
+        sesion["reportes_procesando"] = True
         try:
-            generados = await asyncio.to_thread(
-                reportes_service.procesar_pendientes
-            )
+            solicitudes = await asyncio.to_thread(reportes_service.pendientes)
 
-            for reporte in generados:
-                formato = reporte["tipo"].upper()
-                ruta = reporte["ruta"]
+            for solicitud in solicitudes:
+                reporte_id = solicitud["id"]
+                if reporte_id in sesion["reportes_omitidos"]:
+                    continue
 
-                aviso(
-                    page,
-                    f"Reporte {formato} generado correctamente. "
-                    f"Guardado en: {ruta}",
-                )
+                filtros = solicitud["filtros"]
+                try:
+                    nombre, contenido = await asyncio.to_thread(
+                        reportes_service.descargar,
+                        solicitud["tipo"],
+                        None,
+                        filtros.get("desde", ""),
+                        filtros.get("hasta", ""),
+                        filtros.get("estado", ""),
+                        filtros.get("tipo_produccion", ""),
+                    )
+
+                    extension = "xlsx" if solicitud["tipo"] == "excel" else "pdf"
+                    selector = ft.FilePicker()
+                    page.overlay.append(selector)
+                    page.update()
+
+                    try:
+                        destino = await selector.save_file(
+                            dialog_title="Guardar reporte pendiente de MEDIAPRO",
+                            file_name=nombre,
+                            file_type=ft.FilePickerFileType.CUSTOM,
+                            allowed_extensions=[extension],
+                            src_bytes=contenido,
+                        )
+                    finally:
+                        if selector in page.overlay:
+                            page.overlay.remove(selector)
+                            page.update()
+
+                    if not destino:
+                        # Se conserva en SQLite para que el usuario pueda guardarlo
+                        # cuando vuelva a abrir la aplicación o recupere conexión.
+                        sesion["reportes_omitidos"].add(reporte_id)
+                        aviso(
+                            page,
+                            f"El reporte {solicitud['tipo'].upper()} sigue pendiente. "
+                            "Cancelaste la selección de ubicación.",
+                        )
+                        break
+
+                    await asyncio.to_thread(
+                        reportes_service.eliminar_pendiente,
+                        reporte_id,
+                    )
+                    aviso(
+                        page,
+                        f"Reporte {solicitud['tipo'].upper()} guardado correctamente.",
+                    )
+
+                except ApiError as ex:
+                    if ex.status in (0, 401):
+                        break
+                    print(f"No se pudo generar el reporte pendiente: {ex.message}")
+                except Exception as ex:
+                    print(f"Error procesando reporte pendiente: {ex}")
+                    break
 
         except Exception as ex:
-            print(
-                "Error procesando reportes pendientes: "
-                f"{ex}"
-            )
+            print(f"Error consultando reportes pendientes: {ex}")
+        finally:
+            sesion["reportes_procesando"] = False
 
     # ---------- Vigilante de conexión ----------
     async def vigilar():
-        """
-        Comprueba periódicamente la conexión.
-        Cuando vuelve Internet, procesa los reportes pendientes
-        y actualiza los datos de la pantalla.
-        """
+        """Comprueba conexión y procesa solicitudes cuando vuelve Internet."""
         visto = -1
         ultimo_ping = 0.0
 
@@ -142,24 +193,22 @@ async def main(page: ft.Page):
                 if sesion["usuario"] is None:
                     continue
 
-                # Actualizar el indicador cuando cambie el estado.
                 if api.version_estado != visto:
                     visto = api.version_estado
                     pintar_estado()
                     page.update()
 
-                # Comprobar la conexión cada 8 segundos.
-                # Se hace incluso si api.sin_conexion no está activo,
-                # para detectar reportes que se hayan encolado
-                # mediante una petición HTTP independiente.
                 if time.monotonic() - ultimo_ping >= 8:
                     ultimo_ping = time.monotonic()
-
                     conectado = await asyncio.to_thread(api.ping)
 
                     if conectado:
                         await procesar_reportes_pendientes()
                         await recargar_actual()
+                    else:
+                        # Si hubo una desconexión real, se permite reintentar
+                        # los reportes cuyo selector se había cancelado.
+                        sesion["reportes_omitidos"].clear()
 
                     if api.version_estado != visto:
                         visto = api.version_estado
@@ -201,13 +250,9 @@ async def main(page: ft.Page):
 
     # ---------- Sesión ----------
     async def sesion_vencida():
-        # Se conserva el usuario_id hasta borrar su caché local.
         api.token = None
 
-        await asyncio.to_thread(
-            api.borrar_datos_locales
-        )
-
+        await asyncio.to_thread(api.borrar_datos_locales)
         await sesion_local.borrar()
         mostrar_login()
 
@@ -217,10 +262,7 @@ async def main(page: ft.Page):
         except ApiError:
             pass
 
-        await asyncio.to_thread(
-            api.borrar_datos_locales
-        )
-
+        await asyncio.to_thread(api.borrar_datos_locales)
         await sesion_local.borrar()
         mostrar_login()
 
@@ -238,15 +280,11 @@ async def main(page: ft.Page):
         await cargar()
 
     async def volver_a_producciones():
-        await mostrar_modulo(
-            sesion["indice_producciones"]
-        )
+        await mostrar_modulo(sesion["indice_producciones"])
 
     async def ir_a_formulario(produccion=None):
         try:
-            clientes = await asyncio.to_thread(
-                clientes_service.todos
-            )
+            clientes = await asyncio.to_thread(clientes_service.todos)
 
         except ApiError as ex:
             if ex.status == 401:
@@ -277,16 +315,10 @@ async def main(page: ft.Page):
 
     # ---------- Inicio de sesión ----------
     async def login_exitoso(usuario):
-        await sesion_local.guardar(
-            api.token,
-            usuario,
-        )
-
+        await sesion_local.guardar(api.token, usuario)
         await mostrar_app(usuario)
 
-        # Procesar solicitudes pendientes al iniciar sesión.
         conectado = await asyncio.to_thread(api.ping)
-
         if conectado:
             await procesar_reportes_pendientes()
 
@@ -298,16 +330,8 @@ async def main(page: ft.Page):
         es_admin = usuario["role"] == "admin"
 
         def dashboard():
-            contenido, cargar = build_dashboard(
-                page,
-                sesion_vencida,
-            )
-
-            contenido.controls.insert(
-                0,
-                hero("Administrador", abrir_menu),
-            )
-
+            contenido, cargar = build_dashboard(page, sesion_vencida)
+            contenido.controls.insert(0, hero("Administrador", abrir_menu))
             return contenido, cargar
 
         modulo_producciones = (
@@ -339,14 +363,9 @@ async def main(page: ft.Page):
             "Departamentos",
             ft.Icons.MAP_OUTLINED,
             ft.Icons.MAP,
-            lambda: build_departamentos(
-                page,
-                sesion_vencida,
-            ),
+            lambda: build_departamentos(page, sesion_vencida),
         )
 
-        # Cada módulo contiene:
-        # nombre, icono, icono seleccionado y función constructora.
         if es_admin:
             sesion["modulos"] = [
                 (
@@ -360,85 +379,55 @@ async def main(page: ft.Page):
                     "Planes de rodaje",
                     ft.Icons.CALENDAR_MONTH_OUTLINED,
                     ft.Icons.CALENDAR_MONTH,
-                    lambda: build_planes(
-                        page,
-                        sesion_vencida,
-                    ),
+                    lambda: build_planes(page, sesion_vencida),
                 ),
                 (
                     "Clientes",
                     ft.Icons.PEOPLE_OUTLINE,
                     ft.Icons.PEOPLE,
-                    lambda: build_clientes(
-                        page,
-                        sesion_vencida,
-                    ),
+                    lambda: build_clientes(page, sesion_vencida),
                 ),
                 (
                     "Localizaciones",
                     ft.Icons.MAP_OUTLINED,
                     ft.Icons.MAP,
-                    lambda: build_localizaciones(
-                        page,
-                        sesion_vencida,
-                    ),
+                    lambda: build_localizaciones(page, sesion_vencida),
                 ),
                 (
                     "Personal",
                     ft.Icons.PEOPLE_OUTLINE,
                     ft.Icons.PEOPLE,
-                    lambda: build_personal(
-                        page,
-                        sesion_vencida,
-                    ),
+                    lambda: build_personal(page, sesion_vencida),
                 ),
                 (
                     "Escenas",
                     ft.Icons.MOVIE_OUTLINED,
                     ft.Icons.MOVIE,
-                    lambda: build_escenas(
-                        page,
-                        sesion_vencida,
-                    ),
+                    lambda: build_escenas(page, sesion_vencida),
                 ),
                 (
                     "Equipos técnicos",
                     ft.Icons.SETTINGS_OUTLINED,
                     ft.Icons.SETTINGS,
-                    lambda: build_equipos_tecnicos(
-                        page,
-                        sesion_vencida,
-                    ),
+                    lambda: build_equipos_tecnicos(page, sesion_vencida),
                 ),
                 (
                     "Alertas",
                     ft.Icons.NOTIFICATIONS_OUTLINED,
                     ft.Icons.NOTIFICATIONS,
-                    lambda: build_alertas(
-                        page,
-                        sesion_vencida,
-                    ),
+                    lambda: build_alertas(page, sesion_vencida),
                 ),
                 (
                     "Reportes",
                     ft.Icons.ASSESSMENT_OUTLINED,
                     ft.Icons.ASSESSMENT,
-                    lambda: build_reportes(
-                        page,
-                        sesion_vencida,
-                    ),
+                    lambda: build_reportes(page, sesion_vencida),
                 ),
                 modulo_departamentos,
             ]
-
             sesion["indice_producciones"] = 1
-
         else:
-            sesion["modulos"] = [
-                modulo_producciones,
-                modulo_departamentos,
-            ]
-
+            sesion["modulos"] = [modulo_producciones, modulo_departamentos]
             sesion["indice_producciones"] = 0
 
         destinos = [
@@ -459,7 +448,6 @@ async def main(page: ft.Page):
 
         async def cambiar(e):
             indice = e.control.selected_index
-
             await page.close_drawer()
 
             if indice == len(sesion["modulos"]):
@@ -502,13 +490,7 @@ async def main(page: ft.Page):
                 alignment=ft.MainAxisAlignment.CENTER,
                 controls=[
                     marca(18),
-                    ft.Row(
-                        spacing=6,
-                        controls=[
-                            punto,
-                            etiqueta,
-                        ],
-                    ),
+                    ft.Row(spacing=6, controls=[punto, etiqueta]),
                 ],
             ),
             bgcolor=ft.Colors.SURFACE,
@@ -516,9 +498,7 @@ async def main(page: ft.Page):
                 icon=ft.Icons.MENU,
                 on_click=abrir_menu,
             ),
-            actions=[
-                boton_tema(page),
-            ],
+            actions=[boton_tema(page)],
         )
 
         await mostrar_modulo(0)
@@ -534,61 +514,37 @@ async def main(page: ft.Page):
     sesion["vigilante"] = asyncio.create_task(vigilar())
 
     token = await sesion_local.leer()
-
     if not token:
         mostrar_login()
         return
 
     usuario_guardado = await sesion_local.leer_usuario()
-
     api.token = token
 
     if usuario_guardado:
         api.usuario_id = usuario_guardado.get("id")
 
     try:
-        datos = await asyncio.to_thread(
-            api.request,
-            "GET",
-            "/me",
-        )
-
+        datos = await asyncio.to_thread(api.request, "GET", "/me")
         usuario = datos["user"]
 
     except ApiError as ex:
         if ex.status == 0 and usuario_guardado:
-            # Sin conexión: entrar con los datos guardados.
             usuario = usuario_guardado
-
         else:
             api.token = None
-
             if ex.status == 401:
                 await sesion_local.borrar()
-
             mostrar_login()
-
             if ex.status != 401:
-                aviso(
-                    page,
-                    "No se pudo restaurar la sesión: "
-                    + ex.message,
-                )
-
+                aviso(page, "No se pudo restaurar la sesión: " + ex.message)
             return
 
     api.usuario_id = usuario["id"]
-
-    await sesion_local.guardar(
-        token,
-        usuario,
-    )
-
+    await sesion_local.guardar(token, usuario)
     await mostrar_app(usuario)
 
-    # Procesar reportes pendientes al restaurar la sesión.
     conectado = await asyncio.to_thread(api.ping)
-
     if conectado:
         await procesar_reportes_pendientes()
 

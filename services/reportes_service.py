@@ -1,7 +1,6 @@
-"""Descarga y gestión de reportes protegidos de MEDIAPRO API v2."""
+"""Descarga y gestiona reportes protegidos de MEDIAPRO API v2."""
 
 from datetime import datetime
-from pathlib import Path
 
 import httpx
 
@@ -14,19 +13,6 @@ def _almacen():
     return CacheLocal()
 
 
-def _carpeta_temporal():
-    """Obtiene una carpeta escribible para archivos temporales."""
-    try:
-        import flet as ft
-
-        carpeta = Path(ft.app_storage_path())
-    except (ImportError, AttributeError, TypeError):
-        carpeta = Path.home() / ".mediapro"
-
-    carpeta.mkdir(parents=True, exist_ok=True)
-    return carpeta
-
-
 def descargar(
     tipo: str,
     destino: str | None = None,
@@ -34,9 +20,13 @@ def descargar(
     hasta: str = "",
     estado: str = "",
     tipo_produccion: str = "",
-) -> str:
-    """Solicita y guarda un reporte Excel o PDF desde la API."""
+) -> tuple[str, bytes]:
+    """Descarga el reporte y devuelve (nombre_archivo, contenido).
 
+    No escribe archivos en el almacenamiento privado del dispositivo.
+    El guardado final se realiza con FilePicker.save_file(src_bytes=...).
+    El argumento destino se conserva por compatibilidad con llamadas previas.
+    """
     if tipo not in {"excel", "pdf"}:
         raise ValueError("El tipo de reporte debe ser 'excel' o 'pdf'.")
 
@@ -44,14 +34,14 @@ def descargar(
         raise ApiError(401, "Debes iniciar sesión para descargar reportes.")
 
     params = {
-        k: v
-        for k, v in {
+        clave: valor
+        for clave, valor in {
             "desde": desde,
             "hasta": hasta,
             "estado": estado,
             "tipo": tipo_produccion,
         }.items()
-        if v
+        if valor
     }
 
     url = f"{BASE_URL}/reportes/producciones/{tipo}"
@@ -80,20 +70,15 @@ def descargar(
             )
         except ValueError:
             mensaje = "No fue posible generar el reporte."
-
         raise ApiError(response.status_code, mensaje)
 
     extension = "xlsx" if tipo == "excel" else "pdf"
+    nombre = f"mediapro-reporte-{datetime.now():%Y%m%d-%H%M%S}.{extension}"
 
-    nombre = (
-        f"mediapro-reporte-{datetime.now():%Y%m%d-%H%M%S}.{extension}"
-    )
+    if not response.content:
+        raise ApiError(500, "El servidor devolvió un reporte vacío.")
 
-    ruta = Path(destino) if destino else _carpeta_temporal() / nombre
-    ruta.parent.mkdir(parents=True, exist_ok=True)
-    ruta.write_bytes(response.content)
-
-    return str(ruta)
+    return nombre, response.content
 
 
 def encolar(
@@ -104,7 +89,6 @@ def encolar(
     tipo_produccion: str = "",
 ):
     """Guarda una solicitud para generarla cuando vuelva Internet."""
-
     if tipo not in {"excel", "pdf"}:
         raise ValueError("El tipo de reporte debe ser 'excel' o 'pdf'.")
 
@@ -118,63 +102,18 @@ def encolar(
         "tipo_produccion": tipo_produccion,
     }
 
-    _almacen().encolar_reporte(
-        api.usuario_id,
-        tipo,
-        filtros,
-    )
+    _almacen().encolar_reporte(api.usuario_id, tipo, filtros)
 
 
 def pendientes():
     """Devuelve las solicitudes pendientes de la cuenta actual."""
-
     if not api.usuario_id:
         return []
-
     return _almacen().listar_reportes_pendientes(api.usuario_id)
 
 
-def procesar_pendientes():
-    """
-    Genera los reportes pendientes de la cuenta actual.
-    Devuelve una lista con los archivos generados.
-    """
-
-    if not api.token or not api.usuario_id:
-        return []
-
-    almacen = _almacen()
-    usuario_id = api.usuario_id
-    solicitudes = almacen.listar_reportes_pendientes(usuario_id)
-
-    generados = []
-
-    for solicitud in solicitudes:
-        filtros = solicitud["filtros"]
-
-        try:
-            ruta = descargar(
-                tipo=solicitud["tipo"],
-                desde=filtros.get("desde", ""),
-                hasta=filtros.get("hasta", ""),
-                estado=filtros.get("estado", ""),
-                tipo_produccion=filtros.get("tipo_produccion", ""),
-            )
-
-            almacen.eliminar_reporte_pendiente(
-                solicitud["id"],
-                usuario_id,
-            )
-
-            generados.append({
-                "tipo": solicitud["tipo"],
-                "ruta": ruta,
-            })
-
-        except ApiError as exc:
-            if exc.status in (0, 401):
-                break
-
-            continue
-
-    return generados
+def eliminar_pendiente(reporte_id: int):
+    """Elimina una solicitud solo después de guardar el archivo."""
+    if not api.usuario_id:
+        return
+    _almacen().eliminar_reporte_pendiente(reporte_id, api.usuario_id)
