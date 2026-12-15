@@ -42,8 +42,7 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
         """Entrega los bytes directamente al selector nativo de Android."""
         extension = "xlsx" if nombre.lower().endswith(".xlsx") else "pdf"
         selector = ft.FilePicker()
-        page.overlay.append(selector)
-        page.update()
+        page.services.append(selector)
 
         try:
             destino = await selector.save_file(
@@ -55,9 +54,8 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
             )
             return bool(destino)
         finally:
-            if selector in page.overlay:
-                page.overlay.remove(selector)
-                page.update()
+            if selector in page.services:
+                page.services.remove(selector)
 
     async def exportar(formato: str):
         fecha_desde = (desde.value or "").strip()
@@ -82,8 +80,10 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
 
         progreso.visible = True
         resultado.value = f"Generando reporte {formato.upper()}…"
+
         for boton in botones:
             boton.disabled = True
+
         page.update()
 
         try:
@@ -98,12 +98,18 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
             )
 
             guardado = await guardar_archivo(nombre_archivo, contenido)
+
             if guardado:
-                resultado.value = f"Reporte {formato.upper()} guardado correctamente."
+                resultado.value = (
+                    f"Reporte {formato.upper()} guardado correctamente."
+                )
                 aviso(page, "El reporte se guardó correctamente.")
             else:
                 resultado.value = "Se canceló el guardado del reporte."
-                aviso(page, "No se guardó el archivo porque cancelaste la selección.")
+                aviso(
+                    page,
+                    "No se guardó el archivo porque cancelaste la selección.",
+                )
 
         except ApiError as ex:
             if ex.status == 401:
@@ -120,18 +126,24 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
                         filtro_estado,
                         filtro_tipo,
                     )
+
                     resultado.value = (
                         f"Reporte {formato.upper()} guardado en la cola. "
                         "Se podrá guardar cuando vuelva Internet."
                     )
+
                     aviso(
                         page,
                         f"Reporte {formato.upper()} pendiente. "
                         "Se solicitará guardar al recuperar Internet.",
                     )
+
                 except Exception as error:
-                    resultado.value = f"No se pudo guardar la solicitud: {error}"
+                    resultado.value = (
+                        f"No se pudo guardar la solicitud: {error}"
+                    )
                     aviso(page, resultado.value)
+
             else:
                 resultado.value = ex.message
                 aviso(page, ex.message)
@@ -142,8 +154,10 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
 
         finally:
             progreso.visible = False
+
             for boton in botones:
                 boton.disabled = False
+
             page.update()
 
     boton_excel = ft.Button(
@@ -151,11 +165,13 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
         icon=ft.Icons.TABLE_VIEW,
         on_click=lambda e: exportar("excel"),
     )
+
     boton_pdf = ft.Button(
         "Exportar PDF",
         icon=ft.Icons.PICTURE_AS_PDF,
         on_click=lambda e: exportar("pdf"),
     )
+
     botones.extend([boton_excel, boton_pdf])
 
     contenido = ft.Column(
@@ -171,7 +187,10 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
                 ft.Column(
                     spacing=12,
                     controls=[
-                        ft.Text("Filtros del reporte", weight=ft.FontWeight.W_600),
+                        ft.Text(
+                            "Filtros del reporte",
+                            weight=ft.FontWeight.W_600,
+                        ),
                         ft.Row(
                             wrap=True,
                             spacing=12,
@@ -196,13 +215,23 @@ def build_reportes(page: ft.Page, on_sesion_vencida):
                 ft.Column(
                     spacing=12,
                     controls=[
-                        ft.Text("Formato de exportación", weight=ft.FontWeight.W_600),
-                        ft.Row(wrap=True, controls=botones, spacing=12),
+                        ft.Text(
+                            "Formato de exportación",
+                            weight=ft.FontWeight.W_600,
+                        ),
+                        ft.Row(
+                            wrap=True,
+                            controls=botones,
+                            spacing=12,
+                        ),
                         ft.Row(
                             spacing=10,
                             controls=[
                                 progreso,
-                                ft.Container(expand=True, content=resultado),
+                                ft.Container(
+                                    expand=True,
+                                    content=resultado,
+                                ),
                             ],
                         ),
                     ],

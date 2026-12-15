@@ -2,6 +2,7 @@ import asyncio
 import datetime
 import time
 import flet as ft
+
 from services import clientes_service, reportes_service
 from services.api_client import api, ApiError
 from services.sesion_local import SesionLocal
@@ -101,6 +102,7 @@ async def main(page: ft.Page):
     # ---------- Procesamiento de reportes pendientes ----------
     async def procesar_reportes_pendientes():
         """Descarga pendientes y los entrega directamente al selector Android."""
+
         if (
             not api.token
             or not api.usuario_id
@@ -109,15 +111,20 @@ async def main(page: ft.Page):
             return
 
         sesion["reportes_procesando"] = True
+
         try:
-            solicitudes = await asyncio.to_thread(reportes_service.pendientes)
+            solicitudes = await asyncio.to_thread(
+                reportes_service.pendientes
+            )
 
             for solicitud in solicitudes:
                 reporte_id = solicitud["id"]
+
                 if reporte_id in sesion["reportes_omitidos"]:
                     continue
 
                 filtros = solicitud["filtros"]
+
                 try:
                     nombre, contenido = await asyncio.to_thread(
                         reportes_service.descargar,
@@ -129,10 +136,15 @@ async def main(page: ft.Page):
                         filtros.get("tipo_produccion", ""),
                     )
 
-                    extension = "xlsx" if solicitud["tipo"] == "excel" else "pdf"
+                    extension = (
+                        "xlsx"
+                        if solicitud["tipo"] == "excel"
+                        else "pdf"
+                    )
+
+                    # FilePicker es un servicio, no un control visual.
                     selector = ft.FilePicker()
-                    page.overlay.append(selector)
-                    page.update()
+                    page.services.append(selector)
 
                     try:
                         destino = await selector.save_file(
@@ -143,14 +155,13 @@ async def main(page: ft.Page):
                             src_bytes=contenido,
                         )
                     finally:
-                        if selector in page.overlay:
-                            page.overlay.remove(selector)
-                            page.update()
+                        if selector in page.services:
+                            page.services.remove(selector)
 
                     if not destino:
-                        # Se conserva en SQLite para que el usuario pueda guardarlo
-                        # cuando vuelva a abrir la aplicación o recupere conexión.
+                        # Se conserva en SQLite para guardarlo posteriormente.
                         sesion["reportes_omitidos"].add(reporte_id)
+
                         aviso(
                             page,
                             f"El reporte {solicitud['tipo'].upper()} sigue pendiente. "
@@ -162,6 +173,7 @@ async def main(page: ft.Page):
                         reportes_service.eliminar_pendiente,
                         reporte_id,
                     )
+
                     aviso(
                         page,
                         f"Reporte {solicitud['tipo'].upper()} guardado correctamente.",
@@ -170,19 +182,25 @@ async def main(page: ft.Page):
                 except ApiError as ex:
                     if ex.status in (0, 401):
                         break
-                    print(f"No se pudo generar el reporte pendiente: {ex.message}")
+
+                    print(
+                        f"No se pudo generar el reporte pendiente: {ex.message}"
+                    )
+
                 except Exception as ex:
                     print(f"Error procesando reporte pendiente: {ex}")
                     break
 
         except Exception as ex:
             print(f"Error consultando reportes pendientes: {ex}")
+
         finally:
             sesion["reportes_procesando"] = False
 
     # ---------- Vigilante de conexión ----------
     async def vigilar():
         """Comprueba conexión y procesa solicitudes cuando vuelve Internet."""
+
         visto = -1
         ultimo_ping = 0.0
 
@@ -319,6 +337,7 @@ async def main(page: ft.Page):
         await mostrar_app(usuario)
 
         conectado = await asyncio.to_thread(api.ping)
+
         if conectado:
             await procesar_reportes_pendientes()
 
@@ -425,9 +444,14 @@ async def main(page: ft.Page):
                 ),
                 modulo_departamentos,
             ]
+
             sesion["indice_producciones"] = 1
+
         else:
-            sesion["modulos"] = [modulo_producciones, modulo_departamentos]
+            sesion["modulos"] = [
+                modulo_producciones,
+                modulo_departamentos,
+            ]
             sesion["indice_producciones"] = 0
 
         destinos = [
@@ -514,6 +538,7 @@ async def main(page: ft.Page):
     sesion["vigilante"] = asyncio.create_task(vigilar())
 
     token = await sesion_local.leer()
+
     if not token:
         mostrar_login()
         return
@@ -533,18 +558,27 @@ async def main(page: ft.Page):
             usuario = usuario_guardado
         else:
             api.token = None
+
             if ex.status == 401:
                 await sesion_local.borrar()
+
             mostrar_login()
+
             if ex.status != 401:
-                aviso(page, "No se pudo restaurar la sesión: " + ex.message)
+                aviso(
+                    page,
+                    "No se pudo restaurar la sesión: " + ex.message,
+                )
+
             return
 
     api.usuario_id = usuario["id"]
+
     await sesion_local.guardar(token, usuario)
     await mostrar_app(usuario)
 
     conectado = await asyncio.to_thread(api.ping)
+
     if conectado:
         await procesar_reportes_pendientes()
 
