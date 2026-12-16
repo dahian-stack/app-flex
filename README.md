@@ -6,7 +6,8 @@ lo que se crea en el móvil se ve en la web, y al revés.
 
 - API en producción: https://imagenescreativas.online
 - Proyecto web / API (Laravel): https://github.com/dahian-stack/laravel-desempe-o
-- Video de explicación: https://drive.google.com/file/d/1u03Px9D9qgzyckEVamP81htXQyq9q3-s/view?usp=drivesdk
+- Video de explicación desempeño: https://drive.google.com/file/d/1u03Px9D9qgzyckEVamP81htXQyq9q3-s/view?usp=drivesdk
+- Video de explicación desempeño: https://drive.google.com/file/d/1AlIhXjv2ZnyvAfecfHCwPC-ne5QGhFK1/view?usp=drivesdk
 
 ## Funcionalidades
 
